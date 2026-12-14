@@ -10,6 +10,14 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field, StringConstraints
 
+from app.mcp_server.materials import (
+    MAX_RESULTS,
+    MaterialsUnavailableError,
+    SearchResult,
+    catalog,
+    load_documents,
+    search,
+)
 from app.mcp_server.reminders import (
     ReminderRefusedError,
     ReminderResult,
@@ -76,6 +84,21 @@ def get_schedule(
     return day_schedule(_entries(), day, schedule_timezone())
 
 
+@mcp.tool(annotations=READ_ONLY)
+def search_materials(
+    query: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+        Field(description="Поисковый запрос по учебным материалам"),
+    ],
+    limit: Annotated[
+        int, Field(ge=1, le=MAX_RESULTS, description="Сколько документов вернуть")
+    ] = MAX_RESULTS,
+) -> SearchResult:
+    """Поиск по локальным учебным материалам. Пустой список results означает, что ответа нет."""
+    return search(_documents(), query, limit)
+
+
 @mcp.tool(annotations=WRITE_IDEMPOTENT)
 async def add_reminder(
     text: Annotated[
@@ -114,6 +137,20 @@ def current_week() -> str:
     """Расписание текущей недели (понедельник-воскресенье), сгруппированное по датам."""
     timezone = schedule_timezone()
     return week_schedule(_entries(), today_in(timezone), timezone).model_dump_json()
+
+
+@mcp.resource("materials://catalog", mime_type="application/json")
+def materials_catalog() -> str:
+    """Каталог учебных материалов: идентификатор и название каждого документа."""
+    return catalog(_documents()).model_dump_json()
+
+
+def _documents():
+    try:
+        return load_documents()
+    except MaterialsUnavailableError as exc:
+        logger.warning("materials error: %s", exc)
+        raise ToolError("Учебные материалы сейчас недоступны.") from exc
 
 
 def _entries():

@@ -1,18 +1,47 @@
 """Общие фикстуры: временный PostgreSQL в Docker для интеграционных тестов."""
 
+import asyncio
 import json
+import os
 import secrets
 import socket
 import time
 
+import asyncpg
 import pytest
 
 from app.config import Settings
 from scripts.common import CommandError, run_command
 
 
+def _local_database(port: int):
+    """Запасной вариант без Docker: TEST_PG_PORT указывает на уже запущенный PostgreSQL
+    с пользователем и БД `bot`. Перед каждым тестом схема очищается."""
+    settings = Settings(
+        bot_token="123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk",
+        postgres_password=os.environ.get("TEST_PG_PASSWORD", "x"),
+        postgres_port=port,
+    )
+
+    async def reset():
+        conn = await asyncpg.connect(
+            host="127.0.0.1", port=port, user="bot", database="bot",
+            password=settings.postgres_password,
+        )  # fmt: skip
+        try:
+            await conn.execute("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+        finally:
+            await conn.close()
+
+    asyncio.run(reset())
+    return settings
+
+
 @pytest.fixture
 def database():
+    if os.environ.get("TEST_PG_PORT"):
+        yield _local_database(int(os.environ["TEST_PG_PORT"])), None, None, "local"
+        return
     name = "itmo-test-" + secrets.token_hex(6)
     volume = name + "-data"
     password = secrets.token_urlsafe(24)

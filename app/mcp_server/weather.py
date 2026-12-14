@@ -108,20 +108,24 @@ def _place(item: dict) -> Place:
     return Place(name=item["name"], country=item.get("country", ""), region=item.get("admin1"))
 
 
-async def fetch_weather(session: aiohttp.ClientSession, city: str) -> WeatherResult:
+async def find_places(session: aiohttp.ClientSession, city: str) -> list[dict]:
+    """Геокодинг: подходящие места по запросу «Город[, область или страна]» (сырые записи)."""
     name, qualifiers = _split_query(city)
     if not name:
-        return WeatherResult(status="not_found")
-
+        return []
     geo = await _get_json(
         session, GEOCODING_URL, {"name": name, "count": 10, "language": "ru", "format": "json"}
     )
     found = geo.get("results") or []
     found = [item for item in found if all(_matches(item, q) for q in qualifiers)]
+    # «Новосибирск» не неоднозначен из-за «Новосибирское»: точные имена в приоритете.
+    return [i for i in found if i["name"].casefold() == name.casefold()] or found
+
+
+async def fetch_weather(session: aiohttp.ClientSession, city: str) -> WeatherResult:
+    found = await find_places(session, city)
     if not found:
         return WeatherResult(status="not_found")
-    # «Новосибирск» не неоднозначен из-за «Новосибирское»: точные имена в приоритете.
-    found = [i for i in found if i["name"].casefold() == name.casefold()] or found
 
     # Разные места с одним названием: первый результат автоматически не выбираем.
     places = list(dict.fromkeys(_place(i).model_dump_json() for i in found))

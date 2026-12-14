@@ -29,6 +29,7 @@ async def test_toolbox_discovers_tools_from_real_server(tmp_path):
         assert {t.name: t.read_only for t in toolbox.tools} == {
             "get_weather": True,
             "get_schedule": True,
+            "search_materials": True,
             "add_reminder": False,
         }
     finally:

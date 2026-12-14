@@ -1,0 +1,22 @@
+{
+  "_comment": "Черновой набор из 15 запросов (по 4 на специалиста и 3 неоднозначных). Если выдан официальный docs/evaluation/lab3-routing.json, замените им этот файл: формат полей описан в scripts/eval_lab3.py.",
+  "now": "2026-11-15T12:00:00+03:00",
+  "timezone": "Europe/Moscow",
+  "cases": [
+    {"id": 1, "query": "Какие у меня пары завтра?", "expected": "schedule"},
+    {"id": 2, "query": "Что по расписанию в среду?", "expected": "schedule"},
+    {"id": 3, "query": "Напомни завтра в 9:00 сдать лабу по MCP", "expected": "schedule"},
+    {"id": 4, "query": "Поставь напоминание на 20 ноября в 18:30: позвонить в деканат", "expected": "schedule"},
+    {"id": 5, "query": "Что такое стек и как он работает?", "expected": "knowledge"},
+    {"id": 6, "query": "Объясни, как работает бинарный поиск", "expected": "knowledge"},
+    {"id": 7, "query": "Как создать ветку в Git?", "expected": "knowledge"},
+    {"id": 8, "query": "Для чего нужен базовый случай в рекурсии?", "expected": "knowledge"},
+    {"id": 9, "query": "Какая сейчас погода в Казани?", "expected": "lifestyle"},
+    {"id": 10, "query": "Нужен ли зонт в Новосибирске сегодня?", "expected": "lifestyle"},
+    {"id": 11, "query": "Что надеть на улицу в Санкт-Петербурге?", "expected": "lifestyle"},
+    {"id": 12, "query": "Можно ли сегодня вечером пробежаться в Москве?", "expected": "lifestyle"},
+    {"id": 13, "query": "Что будет завтра?", "expected": "clarify"},
+    {"id": 14, "query": "Что повторить перед парой?", "expected": "clarify"},
+    {"id": 15, "query": "Привет! Помоги мне.", "expected": "clarify"}
+  ]
+}

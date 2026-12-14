@@ -36,6 +36,7 @@ class LLMTurn:
     content: str
     tool_calls: list[ToolCall]
     assistant_message: dict = field(repr=False)  # для возврата в историю запроса как есть
+    usage: dict | None = None  # токены из метаданных провайдера (prompt_tokens, completion_tokens)
 
 
 class LLMClient:
@@ -167,7 +168,7 @@ class LLMClient:
                 }
                 for c in calls
             ]
-        return LLMTurn(content, calls, assistant)
+        return LLMTurn(content, calls, assistant, self.last_usage)
 
     async def _chat_request(self, payload: dict, model: str | None) -> tuple[dict, str, float]:
         """POST /chat/completions: общая часть — статусы, таймаут, форма ответа."""

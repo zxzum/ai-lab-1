@@ -10,14 +10,17 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 
+from app.agent.policy import SCHEDULE, AccessDenied, check_tool
 from app.agent.tools import format_moment
 from app.config import Settings
 from app.mcp_client.client import MCPToolbox, ToolUnavailableError
 from app.mcp_trust import TrustedContext, build_meta
 from app.storage.agent_repository import AgentRepository, PendingAction
+from app.storage.notification_repository import City, NotificationRepository
 
 logger = logging.getLogger("app.agent")
 
+SET_CITY = "set_city"  # действие самого приложения (не MCP): выбор города после подтверждения
 TIMEZONE_HINT = "Нужно имя из базы IANA, например: /timezone Europe/Moscow"
 ACTION_STATES = {
     "expired": "Время подтверждения истекло. Отправьте запрос ещё раз.",
@@ -110,6 +113,10 @@ async def _execute(
     action: PendingAction, repo: AgentRepository, toolbox: MCPToolbox, secret: str
 ) -> tuple[bool, str]:
     """Вызывает изменяющий инструмент с подписанным контекстом; успех только по факту."""
+    try:  # политика проверяется и здесь: подтверждение не даёт прав на чужой инструмент
+        check_tool(SCHEDULE, action.tool_name, (t.name for t in toolbox.tools))
+    except AccessDenied:
+        return False, "Это действие запрещено политикой доступа."
     meta = build_meta(secret, TrustedContext(action.user_id, action.timezone, action.id))
     try:
         result = await toolbox.call_tool(action.tool_name, action.arguments, meta=meta)
@@ -124,6 +131,17 @@ async def _execute(
         body = f"Текст: {action.arguments['text']}\nКогда: {when}"
         return True, f"Напоминание №{data['reminder_id']} создано.\n{body}"
     return True, f"Это напоминание уже было создано (№{data['reminder_id']}). Когда: {when}"
+
+
+async def _apply(
+    action: PendingAction, db: asyncpg.Pool, toolbox: MCPToolbox, secret: str
+) -> tuple[bool, str]:
+    if action.tool_name == SET_CITY:
+        city = City(**action.arguments)
+        await NotificationRepository(db).set_city(action.user_id, city)
+        place = ", ".join(p for p in (city.name, city.region, city.country) if p)
+        return True, f"Город сохранён: {place}."
+    return await _execute(action, AgentRepository(db), toolbox, secret)
 
 
 async def callback_action(
@@ -144,7 +162,7 @@ async def callback_action(
         if action is None:
             text = await _why_not(repo, action_id, user_id)
         else:
-            ok, text = await _execute(action, repo, toolbox, mcp_secret)
+            ok, text = await _apply(action, db, toolbox, mcp_secret)
             await repo.finish_action(action.id, user_id, ok)
             await repo.add_audit(
                 user_id,

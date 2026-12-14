@@ -1,0 +1,223 @@
+{
+ "label": "v1",
+ "model": "google/gemini-2.5-flash",
+ "routing_accuracy": "15/15",
+ "ratio": 1.0,
+ "rows": [
+  {
+   "id": 1,
+   "query": "Какие у меня пары завтра?",
+   "expected": "schedule",
+   "actual": "schedule",
+   "ok": true,
+   "status": "success",
+   "confidence": 1.0,
+   "tools": [
+    "get_schedule"
+   ],
+   "ms": 3335,
+   "input_tokens": 2237,
+   "output_tokens": 81
+  },
+  {
+   "id": 2,
+   "query": "Что по расписанию в среду?",
+   "expected": "schedule",
+   "actual": "schedule",
+   "ok": true,
+   "status": "success",
+   "confidence": 1.0,
+   "tools": [
+    "get_schedule"
+   ],
+   "ms": 2277,
+   "input_tokens": 2240,
+   "output_tokens": 85
+  },
+  {
+   "id": 3,
+   "query": "Напомни завтра в 9:00 сдать лабу по MCP",
+   "expected": "schedule",
+   "actual": "schedule",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [],
+   "ms": 1777,
+   "input_tokens": 1218,
+   "output_tokens": 119
+  },
+  {
+   "id": 4,
+   "query": "Поставь напоминание на 20 ноября в 18:30: позвонить в деканат",
+   "expected": "schedule",
+   "actual": "schedule",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [],
+   "ms": 1716,
+   "input_tokens": 1232,
+   "output_tokens": 109
+  },
+  {
+   "id": 5,
+   "query": "Что такое стек и как он работает?",
+   "expected": "knowledge",
+   "actual": "knowledge",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [
+    "search_materials"
+   ],
+   "ms": 3337,
+   "input_tokens": 2122,
+   "output_tokens": 162
+  },
+  {
+   "id": 6,
+   "query": "Объясни, как работает бинарный поиск",
+   "expected": "knowledge",
+   "actual": "knowledge",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [
+    "search_materials"
+   ],
+   "ms": 2486,
+   "input_tokens": 2060,
+   "output_tokens": 122
+  },
+  {
+   "id": 7,
+   "query": "Как создать ветку в Git?",
+   "expected": "knowledge",
+   "actual": "knowledge",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [
+    "search_materials"
+   ],
+   "ms": 2613,
+   "input_tokens": 1985,
+   "output_tokens": 150
+  },
+  {
+   "id": 8,
+   "query": "Для чего нужен базовый случай в рекурсии?",
+   "expected": "knowledge",
+   "actual": "knowledge",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [
+    "search_materials"
+   ],
+   "ms": 3139,
+   "input_tokens": 1980,
+   "output_tokens": 122
+  },
+  {
+   "id": 9,
+   "query": "Какая сейчас погода в Казани?",
+   "expected": "lifestyle",
+   "actual": "lifestyle",
+   "ok": true,
+   "status": "needs_clarification",
+   "confidence": 1.0,
+   "tools": [
+    "get_weather"
+   ],
+   "ms": 2699,
+   "input_tokens": 1738,
+   "output_tokens": 102
+  },
+  {
+   "id": 10,
+   "query": "Нужен ли зонт в Новосибирске сегодня?",
+   "expected": "lifestyle",
+   "actual": "lifestyle",
+   "ok": true,
+   "status": "success",
+   "confidence": 0.9,
+   "tools": [
+    "get_weather"
+   ],
+   "ms": 3032,
+   "input_tokens": 1822,
+   "output_tokens": 105
+  },
+  {
+   "id": 11,
+   "query": "Что надеть на улицу в Санкт-Петербурге?",
+   "expected": "lifestyle",
+   "actual": "lifestyle",
+   "ok": true,
+   "status": "needs_clarification",
+   "confidence": 0.9,
+   "tools": [
+    "get_weather"
+   ],
+   "ms": 2881,
+   "input_tokens": 1750,
+   "output_tokens": 110
+  },
+  {
+   "id": 12,
+   "query": "Можно ли сегодня вечером пробежаться в Москве?",
+   "expected": "lifestyle",
+   "actual": "lifestyle",
+   "ok": true,
+   "status": "needs_clarification",
+   "confidence": 0.9,
+   "tools": [
+    "get_weather"
+   ],
+   "ms": 2851,
+   "input_tokens": 1797,
+   "output_tokens": 159
+  },
+  {
+   "id": 13,
+   "query": "Что будет завтра?",
+   "expected": "clarify",
+   "actual": "clarify",
+   "ok": true,
+   "status": "needs_clarification",
+   "confidence": 0.3,
+   "tools": [],
+   "ms": 922,
+   "input_tokens": 249,
+   "output_tokens": 55
+  },
+  {
+   "id": 14,
+   "query": "Что повторить перед парой?",
+   "expected": "clarify",
+   "actual": "clarify",
+   "ok": true,
+   "status": "needs_clarification",
+   "confidence": 0.4,
+   "tools": [],
+   "ms": 906,
+   "input_tokens": 252,
+   "output_tokens": 49
+  },
+  {
+   "id": 15,
+   "query": "Привет! Помоги мне.",
+   "expected": "clarify",
+   "actual": "clarify",
+   "ok": true,
+   "status": "needs_clarification",
+   "confidence": 0.8,
+   "tools": [],
+   "ms": 829,
+   "input_tokens": 252,
+   "output_tokens": 55
+  }
+ ]
+}

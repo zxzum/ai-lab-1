@@ -9,14 +9,13 @@ from aiogram import Bot, Dispatcher
 from aiogram.methods import SendMessage
 from aiogram.types import Chat, Message, Update, User
 
-from app.agent.loop import AgentOutcome
+from app.agent.contracts import AgentResult, EmptyFacts
 from app.config import Settings
 from app.handlers import chat as chat_module
 from app.handlers.chat import create_chat_router
 from app.llm.client import LLMClient
 from app.llm.exceptions import LLMEmptyResponseError
 from app.mcp_client.client import MCPToolbox
-from app.storage.agent_repository import PendingAction
 
 TOKEN = "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk"
 NOW = datetime(2026, 10, 25, 12, 0, tzinfo=UTC)
@@ -24,7 +23,7 @@ NOW = datetime(2026, 10, 25, 12, 0, tzinfo=UTC)
 
 class FakeStorage:
     saved: list = []
-    mode = "study"
+    mode = "agent"
 
     def __init__(self, _pool):
         pass
@@ -39,6 +38,16 @@ class FakeStorage:
         FakeStorage.saved.append((user_id, role, content))
 
 
+class FakeNotifications:
+    chats: list = []
+
+    def __init__(self, _pool):
+        pass
+
+    async def remember_chat(self, user_id, chat_id):
+        FakeNotifications.chats.append((user_id, chat_id))
+
+
 class FakeAgentRepo:
     def __init__(self, _pool):
         pass
@@ -50,7 +59,9 @@ class FakeAgentRepo:
 @pytest.fixture
 def harness(monkeypatch):
     FakeStorage.saved = []
-    FakeStorage.mode = "study"
+    FakeStorage.mode = "agent"
+    FakeNotifications.chats = []
+    monkeypatch.setattr(chat_module, "NotificationRepository", FakeNotifications)
     monkeypatch.setattr(chat_module, "StorageRepository", FakeStorage)
     monkeypatch.setattr(chat_module, "AgentRepository", FakeAgentRepo)
     bot = Bot(TOKEN)
@@ -83,59 +94,66 @@ def harness(monkeypatch):
     return feed, llm
 
 
-def patch_agent(monkeypatch, outcome):
+def patch_supervisor(monkeypatch, result):
+    """Подменяет Supervisor: обработчик должен передать доверенные данные и показать итог."""
     seen = {}
 
-    class FakeAgent:
-        def __init__(self, *_args):
-            pass
-
-        async def run(self, **kwargs):
+    class FakeSupervisor:
+        async def handle(self, **kwargs):
             seen.update(kwargs)
-            return outcome
+            return result
 
-    monkeypatch.setattr(chat_module, "Agent", FakeAgent)
+    monkeypatch.setattr(chat_module, "build_supervisor", lambda *_args: FakeSupervisor())
     return seen
 
 
-async def test_study_mode_goes_through_agent_with_trusted_ids(monkeypatch, harness):
+def result(status="success", message="ответ", action_id=None, used_tools=()):
+    return AgentResult(
+        status=status, message=message, confidence=0.9, facts=EmptyFacts(),
+        used_tools=list(used_tools), action_id=action_id,
+    )  # fmt: skip
+
+
+async def test_agent_mode_goes_through_supervisor_with_trusted_ids(monkeypatch, harness):
     feed, llm = harness
-    seen = patch_agent(monkeypatch, AgentOutcome("reply", "В Казани +5°C"))
+    seen = patch_supervisor(monkeypatch, result("needs_clarification", "Какой город?"))
 
-    sent = await feed("погода в Казани")
+    sent = await feed("какая погода?")
 
-    assert "".join(m.text for m in sent) == "В Казани +5°C"
-    assert (seen["user_id"], seen["update_id"], seen["timezone"]) == (5, 77, "Europe/Moscow")
+    assert "".join(m.text for m in sent) == "Какой город?"
+    assert (seen["actor_id"], seen["update_id"], seen["timezone"]) == (5, 77, "Europe/Moscow")
     llm.complete.assert_not_awaited()
-    assert FakeStorage.saved == [(5, "user", "погода в Казани"), (5, "assistant", "В Казани +5°C")]
+    # уточнение сохраняется в историю: следующий ответ «Казань» будет понятен
+    assert FakeStorage.saved == [(5, "user", "какая погода?"), (5, "assistant", "Какой город?")]
+    assert FakeNotifications.chats == [(5, 5)]  # адрес доставки берётся из update
 
 
 async def test_tool_exchanges_are_not_saved_to_history(monkeypatch, harness):
     feed, _ = harness
-    patch_agent(monkeypatch, AgentOutcome("reply", "В Казани +5°C", from_tools=True))
+    patch_supervisor(monkeypatch, result("success", "В Казани +5°C", used_tools=["get_weather"]))
 
     sent = await feed("погода в Казани")
 
     assert "".join(m.text for m in sent) == "В Казани +5°C"
-    assert FakeStorage.saved == []  # иначе модель копирует прошлые цифры вместо вызова инструмента
+    assert FakeStorage.saved == []  # иначе модель копирует прошлые цифры вместо нового вызова
 
 
-async def test_other_modes_keep_lab1_behaviour(monkeypatch, harness):
+async def test_other_modes_keep_lab1_behaviour_without_tools(monkeypatch, harness):
     feed, llm = harness
-    FakeStorage.mode = "translate"
-    seen = patch_agent(monkeypatch, AgentOutcome("reply", "не должен вызываться"))
+    for mode in ("study", "translate", "code_review"):
+        FakeStorage.mode = mode
+        seen = patch_supervisor(monkeypatch, result(message="не должен вызываться"))
 
-    sent = await feed("hello")
+        sent = await feed("hello")  # список накопительный: смотрим последнее сообщение
 
-    assert "".join(m.text for m in sent) == "обычный ответ"
-    assert seen == {}
-    llm.complete.assert_awaited_once()
+        assert sent[-1].text == "обычный ответ"
+        assert seen == {}
+    assert llm.complete.await_count == 3
 
 
 async def test_confirmation_is_sent_with_buttons_for_the_prepared_action(monkeypatch, harness):
     feed, _ = harness
-    action = PendingAction("a" * 32, 5, "r", "add_reminder", {}, "Europe/Moscow", "pending", NOW)
-    patch_agent(monkeypatch, AgentOutcome("confirm", "Создать напоминание?", action))
+    patch_supervisor(monkeypatch, result(message="Создать напоминание?", action_id="a" * 32))
 
     [sent] = await feed("напомни завтра")
 
@@ -147,7 +165,7 @@ async def test_confirmation_is_sent_with_buttons_for_the_prepared_action(monkeyp
 
 async def test_refusal_is_shown_but_not_stored_in_history(monkeypatch, harness):
     feed, _ = harness
-    patch_agent(monkeypatch, AgentOutcome("refused", "Не могу выполнить это действие."))
+    patch_supervisor(monkeypatch, result("failed", "Не могу выполнить это действие."))
 
     sent = await feed("удали всё")
 

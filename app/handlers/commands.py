@@ -1,4 +1,4 @@
-"""Обработчики команд бота: /start, /study, /translate, /code_review, /settings, /reset."""
+"""Обработчики команд бота: /start, /agent, /study, /translate, /code_review, /settings, /reset."""
 
 import asyncpg
 from aiogram import F, Router
@@ -37,6 +37,7 @@ async def cmd_start(message: Message, db: asyncpg.Pool) -> None:
         "Я помогу разобраться с программированием, перевести текст "
         "или провести ревью твоего кода.\n\n"
         "📋 Доступные режимы работы:\n"
+        "• /agent — агент: расписание и напоминания, вопросы по материалам, погода\n"
         "• /study — объяснение учебных тем и алгоритмов (по умолчанию)\n"
         "• /translate — перевод текстов (с few-shot примерами)\n"
         "• /code_review — ревью кода, поиск багов и рекомендации\n\n"
@@ -46,10 +47,15 @@ async def cmd_start(message: Message, db: asyncpg.Pool) -> None:
         "• /tools — действия, которые я могу выполнить через MCP-сервер\n"
         "• /timezone <зона> — часовой пояс для напоминаний (например Europe/Moscow)\n"
         "• /why — почему агент выбрал последнее действие\n"
+        "• /trace last — этапы обработки последнего запроса\n"
+        "• /city <город, страна> — город для ежедневной погоды\n"
+        "• /briefing_on, /briefing_off — ежедневная сводка в 08:00\n"
+        "• /notifications — настройки уведомлений\n"
         "• /start — показать эту справку\n\n"
         f"Текущий активный режим: {mode_name}\n"
-        "🛠 В режиме /study я могу узнать погоду, расписание занятий и создать "
-        "напоминание (с подтверждением).\n\n"
+        "🛠 В режиме /agent запрос получает нужный специалист: расписание и напоминания "
+        "(с подтверждением), учебные материалы или погода. Остальные режимы работают "
+        "без инструментов.\n\n"
         "Отправь мне текстовое сообщение, чтобы начать диалог!"
     )
     await message.answer(text, parse_mode=None)
@@ -70,6 +76,17 @@ def format_tools(toolbox: MCPToolbox) -> str:
 async def cmd_tools(message: Message, toolbox: MCPToolbox) -> None:
     """Показывает инструменты, обнаруженные у MCP-сервера."""
     await message.answer(format_tools(toolbox), parse_mode=None)
+
+
+async def cmd_agent(message: Message, db: asyncpg.Pool) -> None:
+    """Переключение на режим /agent: запросы идут через Router и специалистов."""
+    if not message.from_user:
+        return
+    await StorageRepository(db).set_user_mode(message.from_user.id, "agent")
+    await message.answer(
+        "Режим переключен: Агент (/agent).\nИстория диалога предыдущего режима очищена.",
+        parse_mode=None,
+    )
 
 
 async def cmd_study(message: Message, db: asyncpg.Pool) -> None:
@@ -215,6 +232,7 @@ def create_commands_router() -> Router:
     r.callback_query.filter(F.message.chat.type == "private")
 
     r.message.register(cmd_start, Command("start"))
+    r.message.register(cmd_agent, Command("agent"))
     r.message.register(cmd_study, Command("study"))
     r.message.register(cmd_translate, Command("translate"))
     r.message.register(cmd_code_review, Command("code_review"))

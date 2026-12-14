@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from pydantic import AnyUrl
 
 from app.config import Settings
 from app.mcp_trust import SECRET_ENV
@@ -65,6 +66,7 @@ class MCPToolbox:
         self._stack = AsyncExitStack()
         self.session: ClientSession | None = None
         self.tools: list[ToolInfo] = []
+        self.resources: list[str] = []  # URI из resources/list; читать можно только их
 
     @property
     def available(self) -> bool:
@@ -78,6 +80,7 @@ class MCPToolbox:
                 session = await self._stack.enter_async_context(ClientSession(read, write))
                 await session.initialize()
                 listed = await session.list_tools()
+                listed_resources = await session.list_resources()
         except Exception as exc:
             logger.warning("MCP-сервер недоступен: %s: %s", type(exc).__name__, exc)
             await self.close()
@@ -91,16 +94,34 @@ class MCPToolbox:
             )
             for t in listed.tools
         ]
+        self.resources = [str(r.uri) for r in listed_resources.resources]
         self.session = session
-        logger.info("MCP-сервер подключён, инструменты: %s", [t.name for t in self.tools])
+        logger.info(
+            "MCP-сервер подключён, инструменты: %s, ресурсы: %s",
+            [t.name for t in self.tools],
+            self.resources,
+        )
 
     async def close(self) -> None:
         self.session = None
         self.tools = []
+        self.resources = []
         try:
             await self._stack.aclose()
         except Exception as exc:
             logger.warning("Ошибка при закрытии MCP-соединения: %s", type(exc).__name__)
+
+    async def read_resource(self, uri: str) -> str:
+        """resources/read для ресурса из списка сервера; доступ компоненту проверяет вызывающий."""
+        if self.session is None or uri not in self.resources:
+            raise ToolUnavailableError("ресурс недоступен")
+        try:
+            async with asyncio.timeout(CALL_TIMEOUT):
+                result = await self.session.read_resource(AnyUrl(uri))
+        except Exception as exc:
+            logger.warning("Сбой чтения ресурса %s: %s", uri, type(exc).__name__)
+            raise ToolUnavailableError(type(exc).__name__) from exc
+        return "".join(getattr(c, "text", "") for c in result.contents)
 
     async def call_tool(self, name: str, arguments: dict, meta: dict | None = None) -> ToolResult:
         if self.session is None:

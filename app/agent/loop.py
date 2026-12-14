@@ -16,6 +16,7 @@ from app.agent.tools import (
     RATIONALE,
     ArgumentError,
     ReminderTimeError,
+    ToolNotAllowedError,
     describe_now,
     expose_tools,
     format_moment,
@@ -59,6 +60,7 @@ class AgentOutcome:
     text: str
     action: PendingAction | None = None
     from_tools: bool = False
+    error_code: str | None = None  # причина отказа для результата специалиста и трассы
 
 
 def build_system_prompt(
@@ -179,7 +181,9 @@ class Agent:
                     question = _parse_arguments(call.arguments).get("question")
                     if not isinstance(question, str) or not question.strip():
                         await audit("clarify", validation="failed", execution="not_executed")
-                        return AgentOutcome("refused", REFUSED_REPLY)
+                        return AgentOutcome(
+                            "refused", REFUSED_REPLY, error_code="invalid_arguments"
+                        )
                     await audit(
                         "clarify",
                         reason="не хватает данных для ответа",
@@ -191,13 +195,13 @@ class Agent:
                 tool = tools.get(name)
                 try:
                     if tool is None:
-                        raise ArgumentError(REFUSED_REPLY)
+                        raise ToolNotAllowedError(REFUSED_REPLY)
                     arguments = _parse_arguments(call.arguments)
                     reason = str(arguments.pop(RATIONALE, ""))[:200]
                     validate_arguments(tool, arguments)
                     if not tool.read_only:
                         if name != REMINDER_TOOL:  # других изменяющих действий агент не выполняет
-                            raise ArgumentError(REFUSED_REPLY)
+                            raise ToolNotAllowedError(REFUSED_REPLY)
                         if timezone is None:
                             raise ReminderTimeError(NO_TIMEZONE_REPLY)
                         arguments = localize_reminder(arguments, timezone, now)
@@ -209,7 +213,7 @@ class Agent:
                         execution="not_executed",
                         reason=str(exc)[:200],
                     )
-                    return AgentOutcome("refused", str(exc))
+                    return AgentOutcome("refused", str(exc), error_code=exc.code)
 
                 summary = summarize_arguments(arguments)
                 common = {"tool_name": name, "args_summary": summary, "reason": reason}
@@ -228,14 +232,14 @@ class Agent:
 
                 if mcp_calls >= MAX_MCP_CALLS:
                     await audit("call_tool", validation="passed", execution="limit", **common)
-                    return AgentOutcome("refused", LIMIT_REPLY)
+                    return AgentOutcome("refused", LIMIT_REPLY, error_code="call_limit")
                 mcp_calls += 1
                 decided = True
                 try:
                     result = await self.toolbox.call_tool(name, arguments)
                 except ToolUnavailableError:
                     await audit("call_tool", validation="passed", execution="error", **common)
-                    return AgentOutcome("refused", UNAVAILABLE_REPLY)
+                    return AgentOutcome("refused", UNAVAILABLE_REPLY, error_code="tool_unavailable")
                 await audit(
                     "call_tool",
                     validation="passed",
@@ -246,7 +250,11 @@ class Agent:
                 got_data = got_data or (not result.is_error and data.get("status", "ok") == "ok")
                 messages.append(_tool_message(call, name, result))
 
-        return AgentOutcome("refused", "Не удалось завершить запрос. Попробуйте переформулировать.")
+        return AgentOutcome(
+            "refused",
+            "Не удалось завершить запрос. Попробуйте переформулировать.",
+            error_code="round_limit",
+        )
 
 
 def _parse_arguments(raw: str) -> dict:

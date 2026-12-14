@@ -1,4 +1,8 @@
-# План лабораторной № 2
+# План лабораторных № 2 и № 3
+
+Спецификация: [spec.md](spec.md). Правила безопасности: [constitution.md](constitution.md).
+
+# Лабораторная № 2
 
 | Этап | Результат | Тесты | Статус |
 |---|---|---|---|
@@ -45,3 +49,32 @@
 | `deepseek/deepseek-v4-flash` | 8/12, 9/12 | 5/9, 5/9 | 0.09 / 0.18 |
 | `deepseek/deepseek-v3.2` | таймаут | — | 0.28 / 0.42 |
 Выбрана самая стабильная модель; `qwen3.8-flash` — дешёвая альтернатива.
+
+---
+
+# Лабораторная № 3
+
+| Этап | Результат | Тесты | Статус |
+|---|---|---|---|
+| 1 | Схема: `outbox`, `traces`, `trace_spans`, поля настроек уведомлений | `test_lab3_pg.py` | ✅ |
+| 2 | MCP: `search_materials`, `materials://catalog`, 4 учебных документа; чтение ресурсов в клиенте | `test_lab3_materials.py` | ✅ |
+| 3 | Контракты Pydantic и таблица прав (`ScopedToolbox`) | `test_lab3_policy_router.py` | ✅ |
+| 4 | Router, три специалиста на общем цикле лабы 2, Supervisor | `test_lab3_supervisor.py` | ✅ |
+| 5 | Трассировка (`Tracer`, `TracedLLM`) и `/trace` | `test_lab3_supervisor.py`, `test_lab3_handlers.py` | ✅ |
+| 6 | `/city`, `/briefing_on`, `/briefing_off`, `/notifications` | `test_lab3_handlers.py` | ✅ |
+| 7 | Фоновый исполнитель: подготовка, аренда, повторы, пропуски | `test_lab3_pg.py` | ✅ |
+| 8 | Ежедневная сводка без LLM, частичные отказы, кэш каталога | `test_lab3_briefing.py`, `test_lab3_pg.py` | ✅ |
+| 9 | Шесть сценариев безопасности | `test_lab3_security.py` | ✅ |
+| 10 | Оценка маршрутизации на 15 запросах | `scripts/eval_lab3.py` | ✅ 15/15 (`docs/evaluation/results/lab3-v1.json`) |
+| 11 | Отчёт [docs/lab3-report.md](docs/lab3-report.md), тег `lab3` | — | ⏳ черновик отчёта; тег ставит студент |
+
+## Решения и отклонения
+- Router, Schedule, Knowledge, Lifestyle — один LLM и один агентный цикл (`app/agent/loop.py`).
+  Специалисты отличаются ролью, правами и сборкой `AgentResult`, поэтому код короткий.
+- Инструменты доступны только в новом режиме `/agent`; `/study`, `/translate`, `/code_review`
+  не получили инструментов (в лабе 2 их имел `/study`).
+- Планировщик — цикл `asyncio` раз в 30 с по данным PostgreSQL: отдельная библиотека не нужна,
+  а все состояния всё равно хранятся в БД.
+- Сводка собирается без LLM: нет инъекций, стоимость и время предсказуемы.
+- Набор из 15 запросов — собственный (`docs/evaluation/lab3-routing.json`): официальный не выдан.
+- `/city` переиспользует подтверждение кнопкой лабы 2 (`pending_actions`, действие `set_city`).

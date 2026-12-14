@@ -8,7 +8,8 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import Message, Update
 from aiogram.utils.chat_action import ChatActionSender
 
-from app.agent.loop import Agent, AgentOutcome
+from app.agent.contracts import AgentResult
+from app.agent.supervisor import build_supervisor
 from app.config import Settings
 from app.handlers.agent import confirm_keyboard
 from app.llm.client import LLMClient
@@ -23,13 +24,15 @@ from app.llm.exceptions import (
 from app.llm.prompts import get_system_prompt
 from app.mcp_client.client import MCPToolbox
 from app.storage.agent_repository import AgentRepository
+from app.storage.notification_repository import NotificationRepository
 from app.storage.repository import StorageRepository
 from app.utils.text import markdown_to_telegram_html, split_message
 
 logger = logging.getLogger("app.chat")
 
-# Режимы, в которых модели доступны инструменты; перевод и ревью кода работают как в лабе 1.
-TOOL_MODES = {"study"}
+# Только в этом режиме запрос идёт через Router и специалистов с MCP-инструментами.
+# Остальные режимы (study, translate, code_review) работают как в лабе 1, без инструментов.
+AGENT_MODE = "agent"
 
 
 async def handle_chat_message(
@@ -64,24 +67,25 @@ async def handle_chat_message(
     messages.extend(history)
     messages.append({"role": "user", "content": message.text})
 
-    outcome: AgentOutcome | None = None
-    use_agent = toolbox is not None and user_settings.mode in TOOL_MODES
+    result: AgentResult | None = None
+    use_agent = toolbox is not None and user_settings.mode == AGENT_MODE
     # Показываем статус "печатает..." во время генерации
     try:
         async with ChatActionSender.typing(bot=message.bot, chat_id=message.chat.id):
             if use_agent:
                 agent_repo = AgentRepository(db)
-                outcome = await Agent(llm_client, toolbox, agent_repo).run(
-                    user_id=user_id,
+                # Адрес доставки напоминаний берётся только из этого update личного чата.
+                await NotificationRepository(db).remember_chat(user_id, message.chat.id)
+                result = await build_supervisor(db, llm_client, toolbox).handle(
+                    actor_id=user_id,
                     update_id=event_update.update_id if event_update else message.message_id,
                     text=message.text,
                     history=history,
-                    mode_prompt=system_prompt,
-                    temperature=user_settings.temperature,
                     timezone=await agent_repo.get_timezone(user_id),
                     default_timezone=settings.schedule_timezone,
+                    temperature=user_settings.temperature,
                 )
-                reply_text = outcome.text
+                reply_text = result.message
             else:
                 reply_text = await llm_client.complete(
                     messages=messages,
@@ -128,18 +132,19 @@ async def handle_chat_message(
         )
         return
 
-    if outcome is not None and outcome.kind == "refused":
+    if result is not None and result.status == "failed":
         await message.answer(reply_text, parse_mode=None)
         return
 
-    # Сохраняем в историю диалога только успешный диалог; обмены с инструментами не пишем
-    if outcome is None or (outcome.kind == "reply" and not outcome.from_tools):
+    # В историю идёт обычный диалог и уточнения; ответы с данными инструментов не пишем:
+    # иначе модель копирует прошлые цифры вместо нового вызова инструмента.
+    if result is None or result.status in ("needs_clarification", "not_found"):
         await repo.add_message(user_id, "user", message.text, user_settings.mode)
         await repo.add_message(user_id, "assistant", reply_text, user_settings.mode)
 
-    if outcome is not None and outcome.kind == "confirm":
+    if result is not None and result.action_id:
         await message.answer(
-            reply_text, reply_markup=confirm_keyboard(outcome.action.id), parse_mode=None
+            reply_text, reply_markup=confirm_keyboard(result.action_id), parse_mode=None
         )
         return
 

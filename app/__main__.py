@@ -4,18 +4,27 @@ import logging
 
 from aiogram import Dispatcher
 
+from app.agent.specialists import build_specialists
+from app.briefing import BriefingService
 from app.config import ConfigError, Settings
 from app.db import create_pool, init_db
 from app.handlers.agent import router as agent_router
 from app.handlers.chat import router as chat_router
 from app.handlers.commands import router as commands_router
 from app.handlers.echo import router as echo_router
+from app.handlers.notifications import router as notifications_router
+from app.handlers.trace import router as trace_router
 from app.health import HealthState, start_health_server
 from app.llm.client import LLMClient
 from app.logging_setup import configure_logging
 from app.mcp_client.client import MCPToolbox, server_params
 from app.mcp_trust import new_secret
-from app.telegram import create_bot
+from app.storage.agent_repository import AgentRepository
+from app.storage.notification_repository import NotificationRepository
+from app.storage.trace_repository import TraceRepository
+from app.telegram import create_bot, make_sender
+from app.tracing import Tracer
+from app.worker import NotificationWorker
 
 logger = logging.getLogger("app")
 
@@ -34,6 +43,7 @@ async def run(settings: Settings) -> None:
     mcp_secret = new_secret()
     toolbox = MCPToolbox(server_params(settings, mcp_secret))
     runner = None
+    worker_task = None
     try:
         await toolbox.start()
         state.pool = await create_pool(settings)
@@ -52,8 +62,20 @@ async def run(settings: Settings) -> None:
         dispatcher = Dispatcher()
         dispatcher.include_router(commands_router)
         dispatcher.include_router(agent_router)
+        dispatcher.include_router(notifications_router)
+        dispatcher.include_router(trace_router)
         dispatcher.include_router(chat_router)
         dispatcher.include_router(echo_router)
+        # Фоновый исполнитель: напоминания и ежедневная сводка (состояние хранится в PostgreSQL).
+        notifications = NotificationRepository(state.pool)
+        specialists = build_specialists(llm_client, toolbox, AgentRepository(state.pool))
+        worker = NotificationWorker(
+            notifications,
+            make_sender(bot),
+            BriefingService(specialists, notifications),
+            Tracer(TraceRepository(state.pool)),
+        )
+        worker_task = asyncio.create_task(worker.run_forever())
         runner = await start_health_server(state, settings.health_port)
         state.polling_task = asyncio.create_task(
             dispatcher.start_polling(
@@ -71,6 +93,9 @@ async def run(settings: Settings) -> None:
         await state.polling_task
     finally:
         state.initialized = False
+        if worker_task:
+            worker_task.cancel()
+            await asyncio.gather(worker_task, return_exceptions=True)
         if state.polling_task and not state.polling_task.done():
             state.polling_task.cancel()
             await asyncio.gather(state.polling_task, return_exceptions=True)

@@ -56,7 +56,7 @@ async def test_schedule_tool_and_resource_are_discoverable():
     assert tools["get_schedule"].inputSchema["required"] == ["date"]
     assert tools["get_schedule"].annotations.readOnlyHint is True
     assert tools["get_schedule"].inputSchema["additionalProperties"] is False
-    assert [str(r.uri) for r in resources] == ["schedule://current-week"]
+    assert "schedule://current-week" in [str(r.uri) for r in resources]
 
 
 async def test_get_schedule_returns_lessons_from_bundled_file():

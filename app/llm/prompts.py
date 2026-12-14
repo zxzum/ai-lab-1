@@ -94,6 +94,7 @@ MODE_NAMES = {
     "study": "Учеба и программирование (/study)",
     "translate": "Переводчик (/translate)",
     "code_review": "Ревью кода (/code_review)",
+    "agent": "Агент: расписание, материалы, погода (/agent)",
 }
 
 

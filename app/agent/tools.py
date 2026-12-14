@@ -19,9 +19,19 @@ LABELS = {"city": "город", "date": "дата", "text": "текст", "remin
 class ArgumentError(Exception):
     """Аргументы не прошли проверку; сообщение безопасно показывать пользователю."""
 
+    code = "invalid_arguments"  # машинный код для результата специалиста и трассы
+
+
+class ToolNotAllowedError(ArgumentError):
+    """Модель запросила инструмент, которого нет среди разрешённых этому агенту."""
+
+    code = "tool_not_allowed"
+
 
 class ReminderTimeError(Exception):
     """Время напоминания нельзя однозначно определить; сообщение для пользователя."""
+
+    code = "invalid_time"
 
 
 def expose_tools(tools: list[ToolInfo]) -> list[dict]:
